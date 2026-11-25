@@ -1,0 +1,344 @@
+import Foundation
+
+public enum TargetKind: String, Codable, Sendable, Hashable {
+    case homepage
+    case problemStatements
+    case login
+    case candidateResultRoute
+    case custom
+}
+
+public struct WatchTarget: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public let id: String
+    public var name: String
+    public var urlString: String
+    public var kind: TargetKind
+    public var isEnabled: Bool
+    public var useHeadOnly: Bool
+
+    public init(
+        id: String,
+        name: String,
+        urlString: String,
+        kind: TargetKind,
+        isEnabled: Bool = true,
+        useHeadOnly: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.urlString = urlString
+        self.kind = kind
+        self.isEnabled = isEnabled
+        self.useHeadOnly = useHeadOnly
+    }
+}
+
+public enum SIHCatalog {
+    public static let homepageTarget = WatchTarget(
+        id: "sih-homepage",
+        name: "SIH Homepage",
+        urlString: "https://www.sih.gov.in/",
+        kind: .homepage
+    )
+
+    public static let problemStatementsTarget = WatchTarget(
+        id: "sih-2026-ps",
+        name: "SIH 2026 Problem Statements",
+        urlString: "https://www.sih.gov.in/sih2026PS",
+        kind: .problemStatements
+    )
+
+    public static let loginTarget = WatchTarget(
+        id: "sih-signin",
+        name: "SIH Login Portal",
+        urlString: "https://www.sih.gov.in/signin",
+        kind: .login
+    )
+
+    public static let candidateResultTargets: [WatchTarget] = [
+        WatchTarget(
+            id: "route-sih2026-screening",
+            name: "SIH 2026 Screening Result",
+            urlString: "https://www.sih.gov.in/sih2026-screening-result",
+            kind: .candidateResultRoute,
+            useHeadOnly: true
+        ),
+        WatchTarget(
+            id: "route-screeningresult",
+            name: "Screening Result Page",
+            urlString: "https://www.sih.gov.in/screeningresult",
+            kind: .candidateResultRoute,
+            useHeadOnly: true
+        ),
+        WatchTarget(
+            id: "route-sih2026",
+            name: "SIH 2026 Edition Hub",
+            urlString: "https://www.sih.gov.in/sih2026",
+            kind: .candidateResultRoute,
+            useHeadOnly: true
+        ),
+        WatchTarget(
+            id: "route-sih2026-prescreening",
+            name: "SIH 2026 Pre-Screening Result",
+            urlString: "https://www.sih.gov.in/sih2026-prescreening-result",
+            kind: .candidateResultRoute,
+            useHeadOnly: true
+        ),
+        WatchTarget(
+            id: "route-sih2026-finale",
+            name: "SIH 2026 Grand Finale Result",
+            urlString: "https://www.sih.gov.in/sih2026/sih2026-grand-finale-result",
+            kind: .candidateResultRoute,
+            useHeadOnly: true
+        )
+    ]
+
+    public static let defaultPriorityKeywords: [String] = [
+        "result",
+        "shortlist",
+        "screening",
+        "batch",
+        "nodal",
+        "finale",
+        "winner",
+        "merit"
+    ]
+}
+
+public struct MarqueeAnnouncement: Codable, Sendable, Equatable, Hashable {
+    public let text: String
+    public let href: String
+
+    public init(text: String, href: String) {
+        self.text = text
+        self.href = href
+    }
+}
+
+public struct BannerItem: Codable, Sendable, Equatable, Hashable {
+    public let imagePath: String
+    public let linkHref: String?
+    public let altText: String
+
+    public init(imagePath: String, linkHref: String?, altText: String) {
+        self.imagePath = imagePath
+        self.linkHref = linkHref
+        self.altText = altText
+    }
+}
+
+public struct LinkItem: Codable, Sendable, Equatable, Hashable {
+    public let title: String
+    public let href: String
+
+    public init(title: String, href: String) {
+        self.title = title
+        self.href = href
+    }
+}
+
+public struct HomepageSnapshot: Codable, Sendable, Equatable {
+    public let normalizedHTMLHash: String
+    public let marqueeItems: [MarqueeAnnouncement]
+    public let bannerAssets: [BannerItem]
+    public let relevantLinks: [LinkItem]
+    public let discoveredAssetPaths: [String]
+
+    public init(
+        normalizedHTMLHash: String,
+        marqueeItems: [MarqueeAnnouncement],
+        bannerAssets: [BannerItem],
+        relevantLinks: [LinkItem],
+        discoveredAssetPaths: [String]
+    ) {
+        self.normalizedHTMLHash = normalizedHTMLHash
+        self.marqueeItems = marqueeItems
+        self.bannerAssets = bannerAssets
+        self.relevantLinks = relevantLinks
+        self.discoveredAssetPaths = discoveredAssetPaths
+    }
+}
+
+public struct TargetSnapshot: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { targetID }
+    public let targetID: String
+    public let targetName: String
+    public let urlString: String
+    public let kind: TargetKind
+    public let httpStatus: Int
+    public let etag: String?
+    public let httpLastModified: Date?
+    public let contentHash: String?
+    public let byteCount: Int?
+    public let lastCheckedAt: Date
+    public let lastChangedAt: Date?
+    public let errorDescription: String?
+
+    public init(
+        targetID: String,
+        targetName: String,
+        urlString: String,
+        kind: TargetKind,
+        httpStatus: Int,
+        etag: String? = nil,
+        httpLastModified: Date? = nil,
+        contentHash: String? = nil,
+        byteCount: Int? = nil,
+        lastCheckedAt: Date,
+        lastChangedAt: Date? = nil,
+        errorDescription: String? = nil
+    ) {
+        self.targetID = targetID
+        self.targetName = targetName
+        self.urlString = urlString
+        self.kind = kind
+        self.httpStatus = httpStatus
+        self.etag = etag
+        self.httpLastModified = httpLastModified
+        self.contentHash = contentHash
+        self.byteCount = byteCount
+        self.lastCheckedAt = lastCheckedAt
+        self.lastChangedAt = lastChangedAt
+        self.errorDescription = errorDescription
+    }
+}
+
+public struct AssetTimestampSnapshot: Codable, Sendable, Equatable {
+    public let assetPath: String
+    public let lastModified: Date
+
+    public init(assetPath: String, lastModified: Date) {
+        self.assetPath = assetPath
+        self.lastModified = lastModified
+    }
+}
+
+public struct ChangeEvent: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let detectedAt: Date
+    public let targetID: String
+    public let targetName: String
+    public let urlString: String
+    public let summary: String
+    public let details: [String]
+    public let matchesPriorityKeyword: Bool
+    public let serverTimestamp: Date?
+
+    public init(
+        id: UUID = UUID(),
+        detectedAt: Date,
+        targetID: String,
+        targetName: String,
+        urlString: String,
+        summary: String,
+        details: [String],
+        matchesPriorityKeyword: Bool,
+        serverTimestamp: Date? = nil
+    ) {
+        self.id = id
+        self.detectedAt = detectedAt
+        self.targetID = targetID
+        self.targetName = targetName
+        self.urlString = urlString
+        self.summary = summary
+        self.details = details
+        self.matchesPriorityKeyword = matchesPriorityKeyword
+        self.serverTimestamp = serverTimestamp
+    }
+}
+
+public struct MonitorPersistedState: Codable, Sendable, Equatable {
+    public var baselineCapturedAt: Date?
+    public var lastSuccessfulCheckAt: Date?
+    public var lastDetectedChangeAt: Date?
+    public var unreadChangeCount: Int
+    public var latestServerAsset: AssetTimestampSnapshot?
+    public var homepageSnapshot: HomepageSnapshot?
+    public var targetSnapshots: [String: TargetSnapshot]
+    public var changeHistory: [ChangeEvent]
+
+    public init(
+        baselineCapturedAt: Date? = nil,
+        lastSuccessfulCheckAt: Date? = nil,
+        lastDetectedChangeAt: Date? = nil,
+        unreadChangeCount: Int = 0,
+        latestServerAsset: AssetTimestampSnapshot? = nil,
+        homepageSnapshot: HomepageSnapshot? = nil,
+        targetSnapshots: [String: TargetSnapshot] = [:],
+        changeHistory: [ChangeEvent] = []
+    ) {
+        self.baselineCapturedAt = baselineCapturedAt
+        self.lastSuccessfulCheckAt = lastSuccessfulCheckAt
+        self.lastDetectedChangeAt = lastDetectedChangeAt
+        self.unreadChangeCount = unreadChangeCount
+        self.latestServerAsset = latestServerAsset
+        self.homepageSnapshot = homepageSnapshot
+        self.targetSnapshots = targetSnapshots
+        self.changeHistory = changeHistory
+    }
+}
+
+public enum MenuBarDisplayMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case iconAndDate
+    case iconAndRelative
+    case iconOnly
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .iconAndDate: "Icon + Date"
+        case .iconAndRelative: "Icon + Relative Age"
+        case .iconOnly: "Icon Only"
+        }
+    }
+}
+
+public struct MonitorPreferences: Codable, Sendable, Equatable {
+    public var checkIntervalSeconds: TimeInterval
+    public var notificationsEnabled: Bool
+    public var priorityKeywordsOnly: Bool
+    public var priorityKeywords: [String]
+    public var monitorProblemStatements: Bool
+    public var monitorLoginPortal: Bool
+    public var monitorCandidateResultRoutes: Bool
+    public var customTargets: [WatchTarget]
+    public var menuBarDisplayMode: MenuBarDisplayMode
+
+    public init(
+        checkIntervalSeconds: TimeInterval = 900,
+        notificationsEnabled: Bool = true,
+        priorityKeywordsOnly: Bool = false,
+        priorityKeywords: [String] = SIHCatalog.defaultPriorityKeywords,
+        monitorProblemStatements: Bool = true,
+        monitorLoginPortal: Bool = true,
+        monitorCandidateResultRoutes: Bool = true,
+        customTargets: [WatchTarget] = [],
+        menuBarDisplayMode: MenuBarDisplayMode = .iconAndDate
+    ) {
+        self.checkIntervalSeconds = checkIntervalSeconds
+        self.notificationsEnabled = notificationsEnabled
+        self.priorityKeywordsOnly = priorityKeywordsOnly
+        self.priorityKeywords = priorityKeywords
+        self.monitorProblemStatements = monitorProblemStatements
+        self.monitorLoginPortal = monitorLoginPortal
+        self.monitorCandidateResultRoutes = monitorCandidateResultRoutes
+        self.customTargets = customTargets
+        self.menuBarDisplayMode = menuBarDisplayMode
+    }
+
+    public func activeSecondaryTargets() -> [WatchTarget] {
+        var targets: [WatchTarget] = []
+        if monitorProblemStatements {
+            targets.append(SIHCatalog.problemStatementsTarget)
+        }
+        if monitorLoginPortal {
+            targets.append(SIHCatalog.loginTarget)
+        }
+        if monitorCandidateResultRoutes {
+            targets.append(contentsOf: SIHCatalog.candidateResultTargets)
+        }
+        targets.append(contentsOf: customTargets.filter(\.isEnabled))
+        return targets
+    }
+}
