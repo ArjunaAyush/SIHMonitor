@@ -4,6 +4,7 @@ import OSLog
 import SIHMonitorCore
 import UserNotifications
 
+@MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     private static let logger = Logger(subsystem: "com.ayush.SIHMonitor", category: "notifications")
     private var isBundledApp: Bool {

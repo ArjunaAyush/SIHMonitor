@@ -2,6 +2,7 @@ import AppKit
 import SIHMonitorCore
 import SwiftUI
 
+@MainActor
 struct MenuBarPopoverView: View {
     @Bindable var viewModel: MonitorViewModel
 

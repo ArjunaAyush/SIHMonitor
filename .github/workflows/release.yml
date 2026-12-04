@@ -44,3 +44,4 @@ jobs:
         with:
           files: build/SIH-Monitor.dmg
           generate_release_notes: true
+          make_latest: true

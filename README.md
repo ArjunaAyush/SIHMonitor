@@ -8,6 +8,11 @@
                 macOS Status Bar App  •  Smart India Hackathon Update Watcher
 ```
 
+[![Latest Release](https://img.shields.io/github/v/release/ArjunaAyush/SIHMonitor?label=Latest%20Release&style=for-the-badge)](https://github.com/ArjunaAyush/SIHMonitor/releases/latest)
+[![Download DMG](https://img.shields.io/badge/Download-SIH--Monitor.dmg-blue?style=for-the-badge&logo=apple)](https://github.com/ArjunaAyush/SIHMonitor/releases/latest/download/SIH-Monitor.dmg)
+
+> **Pinned Release:** Always grab the newest build from [Latest Release (`SIH-Monitor.dmg`)](https://github.com/ArjunaAyush/SIHMonitor/releases/latest).
+
 A lightweight, native macOS menu bar app (`LSUIElement`) that watches [`https://www.sih.gov.in/`](https://www.sih.gov.in/) in the background and tells you **when the Smart India Hackathon (SIH) website was last updated** — so you don't have to manually refresh the portal every day while waiting for results.
 
 ---

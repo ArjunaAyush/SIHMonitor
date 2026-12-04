@@ -23,6 +23,7 @@ enum CheckPhase: Equatable {
     }
 }
 
+@MainActor
 @Observable
 final class MonitorViewModel {
     private static let logger = Logger(subsystem: "com.ayush.SIHMonitor", category: "viewmodel")

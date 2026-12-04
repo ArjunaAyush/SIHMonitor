@@ -379,25 +379,29 @@ public struct SIHCheckService: Sendable {
         }
     }
 
-    @concurrent
     private func analyzeHomepage(html: String) async -> HomepageSnapshot {
-        HTMLAnalyzer.parseHomepage(html: html)
+        await Task.detached(priority: .userInitiated) {
+            HTMLAnalyzer.parseHomepage(html: html)
+        }.value
     }
 
-    @concurrent
     private func hashNormalizedHTML(_ html: String) async -> String {
-        let normalized = HTMLAnalyzer.normalizeForHashing(html: html)
-        return HTMLAnalyzer.sha256Hex(of: normalized)
+        await Task.detached(priority: .userInitiated) {
+            let normalized = HTMLAnalyzer.normalizeForHashing(html: html)
+            return HTMLAnalyzer.sha256Hex(of: normalized)
+        }.value
     }
 
-    @concurrent
     private func scanHTMLForTerms(html: String, terms: [String]) async -> [String] {
-        ResultContentScanner.scanHTML(html, terms: terms)
+        await Task.detached(priority: .userInitiated) {
+            ResultContentScanner.scanHTML(html, terms: terms)
+        }.value
     }
 
-    @concurrent
     private func scanPDFForTerms(data: Data, terms: [String]) async -> [String] {
-        ResultContentScanner.scanPDF(data: data, terms: terms)
+        await Task.detached(priority: .userInitiated) {
+            ResultContentScanner.scanPDF(data: data, terms: terms)
+        }.value
     }
 
     private func findLatestAssetTimestamp(
