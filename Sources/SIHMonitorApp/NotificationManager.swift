@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import OSLog
 import SIHMonitorCore
-import UserNotifications
+@preconcurrency import UserNotifications
 
 @MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {

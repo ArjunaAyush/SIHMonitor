@@ -6,8 +6,8 @@ import Testing
 
 @Suite("HTML Analyzer")
 struct HTMLAnalyzerTests {
-    @Test
-    func `normalization ignores csrf tokens and comments`() {
+    @Test("Normalizing strips CSRF tokens and HTML comments without false diffs")
+    func normalizationIgnoresCSRFTokensAndComments() {
         let htmlA = """
         <!doctype html>
         <html>
@@ -43,8 +43,8 @@ struct HTMLAnalyzerTests {
         #expect(snapA.marqueeItems == [MarqueeAnnouncement(text: "Deadline extended to 09 Oct 2026", href: "javascript:void(0)")])
     }
 
-    @Test
-    func `homepage diff flags added result announcements and banners`() throws {
+    @Test("Homepage diff flags added result announcements and banners")
+    func homepageDiffFlagsAddedResultAnnouncementsAndBanners() throws {
         let baselineHTML = """
         <html>
         <head><meta name="csrf-token" content="abc"></head>
@@ -97,11 +97,11 @@ struct HTMLAnalyzerTests {
         #expect(diff.details.contains { $0.contains("sih2026-screening-banner.png") })
     }
 
-    @Test(arguments: [
+    @Test("Parses standard HTTP Last-Modified headers", arguments: [
         "Wed, 18 Nov 2026 05:03:01 GMT",
         "Thu, 26 Nov 2026 12:00:00 GMT"
     ])
-    func `parses standard http last-modified headers`(headerValue: String) throws {
+    func parsesHTTPDates(headerValue: String) throws {
         let date = try #require(HTMLAnalyzer.parseHTTPDate(headerValue))
         #expect(date.timeIntervalSince1970 > 1_700_000_000)
     }
@@ -129,8 +129,8 @@ private actor MockHTTPClient: HTTPClient {
 
 @Suite("SIH Check Service")
 struct SIHCheckServiceTests {
-    @Test
-    func `end to end change lifecycle`() async throws {
+    @Test("End-to-end change lifecycle")
+    func endToEndChangeLifecycle() async throws {
         let baseHTML = """
         <html>
         <head><meta name="csrf-token" content="CSRF_1"></head>
@@ -203,8 +203,8 @@ struct SIHCheckServiceTests {
         #expect(events.contains { $0.targetID == "sih-server-assets" })
     }
 
-    @Test
-    func `offline error preserves previous state`() async {
+    @Test("Offline error preserves previous state")
+    func offlineErrorPreservesPreviousState() async {
         let client = MockHTTPClient(responses: [
             "GET https://www.sih.gov.in/": .failure(URLError(.notConnectedToInternet))
         ])
@@ -226,8 +226,8 @@ struct SIHCheckServiceTests {
         #expect(result.updatedState.baselineCapturedAt == baselineDate)
     }
 
-    @Test
-    func `server 503 marks failure as transient for backoff`() async {
+    @Test("Server 503 marks failure as transient for backoff")
+    func server503MarksFailureAsTransientForBackoff() async {
         let client = MockHTTPClient(responses: [
             "GET https://www.sih.gov.in/": .success(
                 HTTPResponsePayload(statusCode: 503, headers: [:], body: Data())
@@ -250,8 +250,8 @@ struct SIHCheckServiceTests {
 
 @Suite("Result Content Scanner")
 struct ResultContentScannerTests {
-    @Test
-    func `scans html and pdf for team and problem statement matches`() throws {
+    @Test("Scans HTML and PDF for team and problem statement matches")
+    func scansHTMLAndPDFForTeamAndPSMatches() throws {
         let html = """
         <html><body>
             <table><tr><td>SIH26104</td><td>Team Quantum</td><td>NIT Trichy</td></tr></table>
@@ -294,8 +294,8 @@ struct ResultContentScannerTests {
         #expect(pdfMatches == ["99887", "SIH26104"])
     }
 
-    @Test
-    func `formats shareable whatsapp team alert message`() {
+    @Test("Formats shareable WhatsApp team alert message")
+    func formatsShareableWhatsAppTeamAlertMessage() {
         let event = ChangeEvent(
             detectedAt: Date(timeIntervalSince1970: 1_795_600_000),
             targetID: "route-sih2026-screening",
@@ -315,8 +315,8 @@ struct ResultContentScannerTests {
 
 @Suite("Persistence Store")
 struct PersistenceStoreTests {
-    @Test
-    func `persists and reloads state and preferences`() throws {
+    @Test("Persists and reloads state and preferences")
+    func persistsAndReloadsStateAndPreferences() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("SIHMonitorTests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
