@@ -10,6 +10,12 @@ struct MenuBarPopoverView: View {
     @State private var customTargetError: String?
     @State private var showAllCandidateRoutes = false
     @State private var keywordsDraft = ""
+    @State private var copiedEventID: UUID?
+    @State private var teamIDDraft = ""
+    @State private var teamNameDraft = ""
+    @State private var collegeNameDraft = ""
+    @State private var psIDDraft = ""
+    @State private var watchlistSaved = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,6 +53,11 @@ struct MenuBarPopoverView: View {
         .onAppear {
             viewModel.refreshLaunchAtLoginStatus()
             keywordsDraft = viewModel.preferences.priorityKeywords.joined(separator: ", ")
+            let profile = viewModel.preferences.watchlistProfile
+            teamIDDraft = profile.teamID
+            teamNameDraft = profile.teamName
+            collegeNameDraft = profile.collegeName
+            psIDDraft = profile.problemStatementID
         }
     }
 
@@ -106,6 +117,8 @@ struct MenuBarPopoverView: View {
         switch viewModel.phase {
         case .checking:
             label = "Checking"
+        case .retrying(let attempt, let maxAttempts, _, _):
+            label = "Retry \(attempt)/\(maxAttempts)"
         case .failed:
             label = "Error"
         case .idle:
@@ -124,6 +137,8 @@ struct MenuBarPopoverView: View {
         switch viewModel.phase {
         case .checking:
             return .blue
+        case .retrying:
+            return .yellow
         case .failed:
             return .orange
         case .idle:
@@ -206,7 +221,11 @@ struct MenuBarPopoverView: View {
                 }
             }
 
-            if case .failed(let errorMessage) = viewModel.phase {
+            if case .retrying(_, _, let nextRetryAt, let reason) = viewModel.phase {
+                Label("\(reason) — retrying \(nextRetryAt, style: .relative)", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+            } else if case .failed(let errorMessage) = viewModel.phase {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -457,6 +476,14 @@ struct MenuBarPopoverView: View {
                 ForEach(viewModel.state.changeHistory) { event in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
+                            if !event.matchedTerms.isEmpty {
+                                Text("TEAM MATCH")
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.blue.opacity(0.22), in: Capsule())
+                                    .foregroundStyle(.blue)
+                            }
                             if event.matchesPriorityKeyword {
                                 Text("RESULT / PRIORITY")
                                     .font(.caption2.weight(.bold))
@@ -483,8 +510,27 @@ struct MenuBarPopoverView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        HStack {
+                        HStack(spacing: 12) {
+                            Button {
+                                viewModel.copyChangeEventForTeam(event)
+                                copiedEventID = event.id
+                                Task {
+                                    try? await Task.sleep(for: .seconds(2))
+                                    if copiedEventID == event.id {
+                                        copiedEventID = nil
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    copiedEventID == event.id ? "Copied!" : "Copy Update",
+                                    systemImage: copiedEventID == event.id ? "checkmark" : "doc.on.doc"
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
                             Spacer()
+
                             Button("Open Page") {
                                 viewModel.openURL(event.urlString)
                             }
@@ -504,6 +550,51 @@ struct MenuBarPopoverView: View {
 
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: 14) {
+            GroupBox("Team / PS Result Scanner") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Automatically scans new result pages and PDFs for your team:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    TextField("Team ID (e.g. 12345)", text: $teamIDDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                    TextField("Team Name", text: $teamNameDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                    TextField("College / Institute Name", text: $collegeNameDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                    TextField("Problem Statement ID (e.g. SIH26104)", text: $psIDDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                    HStack {
+                        Button("Save Watchlist") {
+                            viewModel.updatePreferences { prefs in
+                                prefs.watchlistProfile = TeamWatchlistProfile(
+                                    teamID: teamIDDraft,
+                                    teamName: teamNameDraft,
+                                    collegeName: collegeNameDraft,
+                                    problemStatementID: psIDDraft
+                                )
+                            }
+                            watchlistSaved = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                watchlistSaved = false
+                            }
+                        }
+                        .controlSize(.small)
+                        if watchlistSaved {
+                            Text("Saved")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                        }
+                        Spacer()
+                    }
+                }
+                .padding(4)
+            }
+
             GroupBox("Schedule & Menu Bar") {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Check Interval", selection: Binding(

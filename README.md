@@ -61,22 +61,27 @@ flowchart TD
   - **Server Assets Modified**: Probes static SIH files via `HEAD` requests to show the newest server-side `Last-Modified` date immediately on first launch.
 - **Live Ticker & Banner Reader**: View the active `<marquee>` announcements and 2026 carousel banners right inside the popover.
 - **2026 Result Route Probing**: Continuously probes `/sih2026-screening-result`, `/screeningresult`, `/sih2026`, `/sih2026-prescreening-result`, and `/sih2026/sih2026-grand-finale-result` and alerts immediately if any goes live (`404` → `200`/`302`).
-- **Wake-from-Sleep Catchup**: Automatically runs a fresh check when you open your MacBook after sleeping.
+- **Team / PS ID Scanner (HTML & PDF)**: Save your Team ID, Team Name, College Name, or Problem Statement ID in Settings — SIH Monitor automatically scans new result pages and linked PDFs (via `PDFKit`) and flags **`TEAM MATCH`** when your team appears.
+- **Result-Day Traffic Resilience**: Automatically retries with exponential backoff (`60s` → `120s` → `240s`) if `sih.gov.in` is overloaded (`502`/`503`/`504` or timeouts) instead of waiting for the next full interval.
+- **Copy Update for Teammates**: One-click **Copy Update** button on every change card formats a ready-to-paste WhatsApp/Discord alert for your team.
+- **Wake-from-Sleep Catchup**: Automatically runs a fresh check when your MacBook wakes from sleep.
 
 ---
 
 ## Installation Guide
 
-### Prerequisites
+### Option 1: Download Pre-Built `.dmg` (Easiest — No Xcode Required)
 
-- **macOS 14.0 (Sonoma)** or newer (Apple Silicon or Intel)
-- **Xcode Command Line Tools** (Swift 6.2+) — no full Xcode installation required.
-  If you don't have them installed yet, run:
-  ```bash
-  xcode-select --install
-  ```
+1. Download **`SIH-Monitor.dmg`** from the [GitHub Releases](https://github.com/ArjunaAyush/SIHMonitor/releases) page and double-click it to mount.
+2. Run the included installer script in **Terminal** (this copies the app to `/Applications`, clears macOS's internet quarantine flag so Gatekeeper won't block it, and launches the app):
+   ```bash
+   bash "/Volumes/SIH Monitor/Install SIH Monitor.command"
+   ```
+   > **Why run the script?** Because the app is ad-hoc signed rather than Apple-notarized, dragging it directly from a downloaded `.dmg` triggers macOS's *"cannot be opened because Apple cannot check it for malicious software"* warning. Running `Install SIH Monitor.command` clears `com.apple.quarantine` and sets it up cleanly in one step.
 
-### Option 1: Build & Install to `/Applications` (Recommended)
+### Option 2: Build from Source & Install to `/Applications`
+
+Prerequisites: **macOS 14.0+** and **Xcode Command Line Tools** (`xcode-select --install`).
 
 ```bash
 # 1. Clone the repository
@@ -91,22 +96,12 @@ chmod +x scripts/build-app.sh
 open "/Applications/SIH Monitor.app"
 ```
 
-What `scripts/build-app.sh` does automatically:
-1. Compiles `SIHMonitorApp` in release mode (`swift build -c release`).
-2. Generates a native multi-resolution `AppIcon.icns` via AppKit + `iconutil`.
-3. Packages `SIH Monitor.app` with `LSUIElement = true` (menu bar only, no Dock icon).
-4. Ad-hoc code signs the bundle (`codesign --force --deep --sign -`) and copies it to `/Applications/SIH Monitor.app`.
-
-### Option 2: Run from Local Build Folder
-
-If you prefer not to copy the app into `/Applications`:
+To build a distributable `.dmg` locally:
 
 ```bash
-git clone https://github.com/ArjunaAyush/SIHMonitor.git
-cd SIHMonitor
-chmod +x scripts/build-app.sh
-./scripts/build-app.sh
-open "build/SIH Monitor.app"
+chmod +x scripts/build-dmg.sh
+./scripts/build-dmg.sh
+# Output: build/SIH-Monitor.dmg
 ```
 
 ---

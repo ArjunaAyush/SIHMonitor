@@ -105,6 +105,31 @@ public enum SIHCatalog {
     ]
 }
 
+public struct TeamWatchlistProfile: Codable, Sendable, Equatable {
+    public var teamID: String
+    public var teamName: String
+    public var collegeName: String
+    public var problemStatementID: String
+
+    public init(
+        teamID: String = "",
+        teamName: String = "",
+        collegeName: String = "",
+        problemStatementID: String = ""
+    ) {
+        self.teamID = teamID
+        self.teamName = teamName
+        self.collegeName = collegeName
+        self.problemStatementID = problemStatementID
+    }
+
+    public var activeSearchTerms: [String] {
+        [teamID, teamName, collegeName, problemStatementID]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+}
+
 public struct MarqueeAnnouncement: Codable, Sendable, Equatable, Hashable {
     public let text: String
     public let href: String
@@ -222,6 +247,7 @@ public struct ChangeEvent: Codable, Sendable, Equatable, Identifiable {
     public let summary: String
     public let details: [String]
     public let matchesPriorityKeyword: Bool
+    public let matchedTerms: [String]
     public let serverTimestamp: Date?
 
     public init(
@@ -233,6 +259,7 @@ public struct ChangeEvent: Codable, Sendable, Equatable, Identifiable {
         summary: String,
         details: [String],
         matchesPriorityKeyword: Bool,
+        matchedTerms: [String] = [],
         serverTimestamp: Date? = nil
     ) {
         self.id = id
@@ -243,7 +270,46 @@ public struct ChangeEvent: Codable, Sendable, Equatable, Identifiable {
         self.summary = summary
         self.details = details
         self.matchesPriorityKeyword = matchesPriorityKeyword
+        self.matchedTerms = matchedTerms
         self.serverTimestamp = serverTimestamp
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, detectedAt, targetID, targetName, urlString, summary, details
+        case matchesPriorityKeyword, matchedTerms, serverTimestamp
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        detectedAt = try container.decode(Date.self, forKey: .detectedAt)
+        targetID = try container.decode(String.self, forKey: .targetID)
+        targetName = try container.decode(String.self, forKey: .targetName)
+        urlString = try container.decode(String.self, forKey: .urlString)
+        summary = try container.decode(String.self, forKey: .summary)
+        details = try container.decode([String].self, forKey: .details)
+        matchesPriorityKeyword = try container.decode(Bool.self, forKey: .matchesPriorityKeyword)
+        matchedTerms = try container.decodeIfPresent([String].self, forKey: .matchedTerms) ?? []
+        serverTimestamp = try container.decodeIfPresent(Date.self, forKey: .serverTimestamp)
+    }
+
+    public func formatShareableMessage() -> String {
+        var lines: [String] = []
+        let header = matchesPriorityKeyword
+            ? "🚨 *SIH Result / Priority Update!*"
+            : "📢 *SIH Website Update Detected*"
+        lines.append(header)
+        lines.append("• *Page:* \(targetName)")
+        lines.append("• *Detected:* \(detectedAt.formatted(date: .abbreviated, time: .shortened))")
+        lines.append("• *Summary:* \(summary)")
+        if !matchedTerms.isEmpty {
+            lines.append("• *Team / PS Match:* \(matchedTerms.joined(separator: ", "))")
+        }
+        for detail in details.prefix(4) {
+            lines.append("  - \(detail)")
+        }
+        lines.append("🔗 \(urlString)")
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -304,6 +370,7 @@ public struct MonitorPreferences: Codable, Sendable, Equatable {
     public var monitorCandidateResultRoutes: Bool
     public var customTargets: [WatchTarget]
     public var menuBarDisplayMode: MenuBarDisplayMode
+    public var watchlistProfile: TeamWatchlistProfile
 
     public init(
         checkIntervalSeconds: TimeInterval = 900,
@@ -314,7 +381,8 @@ public struct MonitorPreferences: Codable, Sendable, Equatable {
         monitorLoginPortal: Bool = true,
         monitorCandidateResultRoutes: Bool = true,
         customTargets: [WatchTarget] = [],
-        menuBarDisplayMode: MenuBarDisplayMode = .iconAndDate
+        menuBarDisplayMode: MenuBarDisplayMode = .iconAndDate,
+        watchlistProfile: TeamWatchlistProfile = TeamWatchlistProfile()
     ) {
         self.checkIntervalSeconds = checkIntervalSeconds
         self.notificationsEnabled = notificationsEnabled
@@ -325,6 +393,28 @@ public struct MonitorPreferences: Codable, Sendable, Equatable {
         self.monitorCandidateResultRoutes = monitorCandidateResultRoutes
         self.customTargets = customTargets
         self.menuBarDisplayMode = menuBarDisplayMode
+        self.watchlistProfile = watchlistProfile
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case checkIntervalSeconds, notificationsEnabled, priorityKeywordsOnly
+        case priorityKeywords, monitorProblemStatements, monitorLoginPortal
+        case monitorCandidateResultRoutes, customTargets, menuBarDisplayMode
+        case watchlistProfile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        checkIntervalSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .checkIntervalSeconds) ?? 900
+        notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
+        priorityKeywordsOnly = try container.decodeIfPresent(Bool.self, forKey: .priorityKeywordsOnly) ?? false
+        priorityKeywords = try container.decodeIfPresent([String].self, forKey: .priorityKeywords) ?? SIHCatalog.defaultPriorityKeywords
+        monitorProblemStatements = try container.decodeIfPresent(Bool.self, forKey: .monitorProblemStatements) ?? true
+        monitorLoginPortal = try container.decodeIfPresent(Bool.self, forKey: .monitorLoginPortal) ?? true
+        monitorCandidateResultRoutes = try container.decodeIfPresent(Bool.self, forKey: .monitorCandidateResultRoutes) ?? true
+        customTargets = try container.decodeIfPresent([WatchTarget].self, forKey: .customTargets) ?? []
+        menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? .iconAndDate
+        watchlistProfile = try container.decodeIfPresent(TeamWatchlistProfile.self, forKey: .watchlistProfile) ?? TeamWatchlistProfile()
     }
 
     public func activeSecondaryTargets() -> [WatchTarget] {

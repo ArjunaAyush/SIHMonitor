@@ -1,0 +1,46 @@
+name: Release DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-dmg:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode toolchain
+        run: |
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          swift --version
+
+      - name: Run unit tests
+        run: |
+          chmod +x scripts/test.sh scripts/build-app.sh scripts/build-dmg.sh
+          ./scripts/test.sh
+
+      - name: Build SIH-Monitor.dmg
+        run: ./scripts/build-dmg.sh
+
+      - name: Upload DMG workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIH-Monitor-dmg
+          path: build/SIH-Monitor.dmg
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/SIH-Monitor.dmg
+          generate_release_notes: true

@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import PDFKit
 @testable import SIHMonitorCore
 import Testing
 
@@ -215,12 +217,99 @@ struct SIHCheckServiceTests {
             preferences: MonitorPreferences(),
             now: baselineDate.addingTimeInterval(600)
         )
-        guard case .failed(let message) = result.outcome else {
+        guard case .failed(let message, let isTransient) = result.outcome else {
             Issue.record("Expected failed outcome")
             return
         }
         #expect(message.contains("sih.gov.in"))
+        #expect(isTransient)
         #expect(result.updatedState.baselineCapturedAt == baselineDate)
+    }
+
+    @Test
+    func `server 503 marks failure as transient for backoff`() async {
+        let client = MockHTTPClient(responses: [
+            "GET https://www.sih.gov.in/": .success(
+                HTTPResponsePayload(statusCode: 503, headers: [:], body: Data())
+            )
+        ])
+        let service = SIHCheckService(client: client)
+        let result = await service.performCheck(
+            previousState: MonitorPersistedState(),
+            preferences: MonitorPreferences(),
+            now: .now
+        )
+        guard case .failed(let message, let isTransient) = result.outcome else {
+            Issue.record("Expected transient failed outcome")
+            return
+        }
+        #expect(isTransient)
+        #expect(message.contains("503"))
+    }
+}
+
+@Suite("Result Content Scanner")
+struct ResultContentScannerTests {
+    @Test
+    func `scans html and pdf for team and problem statement matches`() throws {
+        let html = """
+        <html><body>
+            <table><tr><td>SIH26104</td><td>Team Quantum</td><td>NIT Trichy</td></tr></table>
+            <a href="/letters/2026/batch1.pdf">Batch 1 PDF</a>
+        </body></html>
+        """
+        let htmlMatches = ResultContentScanner.scanHTML(
+            html,
+            terms: ["TEAM QUANTUM", "SIH26104", "NonExistentCollege"]
+        )
+        #expect(htmlMatches == ["TEAM QUANTUM", "SIH26104"])
+
+        let pdfURLs = ResultContentScanner.extractPDFURLs(
+            from: html,
+            baseURL: URL(string: "https://www.sih.gov.in/")!
+        )
+        #expect(pdfURLs.map(\.absoluteString) == ["https://www.sih.gov.in/letters/2026/batch1.pdf"])
+
+        // Create a real in-memory PDF via CoreGraphics and verify PDFKit extraction
+        let pdfData = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: 400, height: 200)
+        guard let consumer = CGDataConsumer(data: pdfData as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            Issue.record("Failed creating CGContext for PDF test")
+            return
+        }
+        context.beginPDFPage(nil)
+        let nsContext = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsContext
+        NSAttributedString(string: "Shortlisted Team 99887 - SIH26104").draw(at: NSPoint(x: 20, y: 100))
+        NSGraphicsContext.restoreGraphicsState()
+        context.endPDFPage()
+        context.closePDF()
+
+        let pdfMatches = ResultContentScanner.scanPDF(
+            data: pdfData as Data,
+            terms: ["99887", "SIH26104", "OtherTeam"]
+        )
+        #expect(pdfMatches == ["99887", "SIH26104"])
+    }
+
+    @Test
+    func `formats shareable whatsapp team alert message`() {
+        let event = ChangeEvent(
+            detectedAt: Date(timeIntervalSince1970: 1_795_600_000),
+            targetID: "route-sih2026-screening",
+            targetName: "SIH 2026 Screening Result",
+            urlString: "https://www.sih.gov.in/sih2026-screening-result",
+            summary: "SIH 2026 Screening Result went live (HTTP 200)!",
+            details: ["Watchlist match found: 99887"],
+            matchesPriorityKeyword: true,
+            matchedTerms: ["99887"]
+        )
+        let text = event.formatShareableMessage()
+        #expect(text.contains("SIH Result / Priority Update"))
+        #expect(text.contains("99887"))
+        #expect(text.contains("https://www.sih.gov.in/sih2026-screening-result"))
     }
 }
 

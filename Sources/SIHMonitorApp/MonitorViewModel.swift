@@ -15,7 +15,12 @@ enum PopoverTab: String, CaseIterable, Identifiable {
 enum CheckPhase: Equatable {
     case idle
     case checking
+    case retrying(attempt: Int, maxAttempts: Int, nextRetryAt: Date, reason: String)
     case failed(String)
+
+    var isBusy: Bool {
+        self == .checking
+    }
 }
 
 @Observable
@@ -38,6 +43,8 @@ final class MonitorViewModel {
     private var schedulerTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
     private var hasStarted = false
+    private var consecutiveTransientFailures = 0
+    private static let retryBackoffDelays: [TimeInterval] = [60, 120, 240]
 
     init(
         persistence: PersistenceStore = PersistenceStore(),
@@ -176,6 +183,12 @@ final class MonitorViewModel {
         }
     }
 
+    func copyChangeEventForTeam(_ event: ChangeEvent) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(event.formatShareableMessage(), forType: .string)
+    }
+
     func openURL(_ urlString: String) {
         guard let url = URL(string: urlString) else { return }
         NSWorkspace.shared.open(url)
@@ -208,6 +221,9 @@ final class MonitorViewModel {
             if case .failed = phase {
                 return "SIH · Err"
             }
+            if case .retrying = phase {
+                return "SIH · Retry"
+            }
             guard let updatedAt = effectiveLastUpdatedAt else {
                 return "SIH"
             }
@@ -222,6 +238,9 @@ final class MonitorViewModel {
             if case .failed = phase {
                 return "SIH · Err"
             }
+            if case .retrying = phase {
+                return "SIH · Retry"
+            }
             guard let updatedAt = effectiveLastUpdatedAt else {
                 return "SIH"
             }
@@ -235,6 +254,9 @@ final class MonitorViewModel {
         }
         if case .failed = phase {
             return "exclamationmark.triangle.fill"
+        }
+        if case .retrying = phase {
+            return "arrow.triangle.2.circlepath"
         }
         return "clock.badge.checkmark"
     }
@@ -296,10 +318,17 @@ final class MonitorViewModel {
             }
 
             while !Task.isCancelled {
-                let targetDate = Date.now.addingTimeInterval(interval)
-                self.nextCheckAt = targetDate
+                let waitSeconds: TimeInterval
+                if case .retrying(_, _, let nextRetryAt, _) = self.phase {
+                    waitSeconds = max(5, nextRetryAt.timeIntervalSinceNow)
+                    self.nextCheckAt = nextRetryAt
+                } else {
+                    waitSeconds = interval
+                    self.nextCheckAt = Date.now.addingTimeInterval(interval)
+                }
+
                 do {
-                    try await Task.sleep(for: .seconds(interval))
+                    try await Task.sleep(for: .seconds(waitSeconds))
                 } catch {
                     break
                 }
@@ -331,11 +360,14 @@ final class MonitorViewModel {
 
         switch result.outcome {
         case .baselineCaptured:
+            consecutiveTransientFailures = 0
             phase = .idle
             Self.logger.info("Baseline snapshot captured for sih.gov.in")
         case .noChanges:
+            consecutiveTransientFailures = 0
             phase = .idle
         case .changesDetected(let events):
+            consecutiveTransientFailures = 0
             phase = .idle
             Self.logger.notice("Detected \(events.count) SIH update(s)")
             if preferences.notificationsEnabled {
@@ -346,8 +378,21 @@ final class MonitorViewModel {
                     await notifications.sendChangeNotification(events: toNotify)
                 }
             }
-        case .failed(let errorMessage):
-            phase = .failed(errorMessage)
+        case .failed(let errorMessage, let isTransient):
+            if isTransient && consecutiveTransientFailures < Self.retryBackoffDelays.count {
+                let delay = Self.retryBackoffDelays[consecutiveTransientFailures]
+                consecutiveTransientFailures += 1
+                let retryDate = Date.now.addingTimeInterval(delay)
+                phase = .retrying(
+                    attempt: consecutiveTransientFailures,
+                    maxAttempts: Self.retryBackoffDelays.count,
+                    nextRetryAt: retryDate,
+                    reason: errorMessage
+                )
+            } else {
+                consecutiveTransientFailures = 0
+                phase = .failed(errorMessage)
+            }
         }
 
         if !result.warningMessages.isEmpty && phase == .idle {

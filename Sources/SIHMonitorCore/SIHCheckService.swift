@@ -39,12 +39,26 @@ public struct URLSessionHTTPClient: HTTPClient {
     }
 
     public func fetch(url: URL, method: String) async throws -> HTTPResponsePayload {
+        do {
+            let first = try await performSingleRequest(url: url, method: method)
+            if first.statusCode == 429 || (500...599).contains(first.statusCode) {
+                try await Task.sleep(for: .milliseconds(1500))
+                return try await performSingleRequest(url: url, method: method)
+            }
+            return first
+        } catch let error as URLError where Self.isTransientURLError(error) {
+            try await Task.sleep(for: .milliseconds(1500))
+            return try await performSingleRequest(url: url, method: method)
+        }
+    }
+
+    private func performSingleRequest(url: URL, method: String) async throws -> HTTPResponsePayload {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue(
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) SIHMonitor/1.0",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) SIHMonitor/1.1",
             forHTTPHeaderField: "User-Agent"
         )
 
@@ -65,13 +79,22 @@ public struct URLSessionHTTPClient: HTTPClient {
             body: data
         )
     }
+
+    static func isTransientURLError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet:
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 public enum CheckRunOutcome: Sendable, Equatable {
     case baselineCaptured
     case noChanges
     case changesDetected([ChangeEvent])
-    case failed(String)
+    case failed(String, isTransient: Bool)
 }
 
 public struct CheckRunResult: Sendable, Equatable {
@@ -91,6 +114,7 @@ public struct SIHCheckService: Sendable {
     private static let logger = Logger(subsystem: "com.ayush.SIHMonitor", category: "monitor")
     private static let maxHistoryEntries = 100
     private static let maxConcurrentProbes = 5
+    private static let maxPDFScanBytes = 15 * 1024 * 1024
 
     public init(client: any HTTPClient = URLSessionHTTPClient()) {
         self.client = client
@@ -105,11 +129,12 @@ public struct SIHCheckService: Sendable {
         var newEvents: [ChangeEvent] = []
         var warnings: [String] = []
         let isInitialBaseline = previousState.baselineCapturedAt == nil
+        let watchlistTerms = preferences.watchlistProfile.activeSearchTerms
 
         guard let homepageURL = URL(string: SIHCatalog.homepageTarget.urlString) else {
             return CheckRunResult(
                 updatedState: previousState,
-                outcome: .failed("Invalid SIH homepage URL"),
+                outcome: .failed("Invalid SIH homepage URL", isTransient: false),
                 warningMessages: []
             )
         }
@@ -118,21 +143,33 @@ public struct SIHCheckService: Sendable {
         let homepagePayload: HTTPResponsePayload
         do {
             homepagePayload = try await client.fetch(url: homepageURL, method: "GET")
+        } catch let urlError as URLError {
+            let isTransient = URLSessionHTTPClient.isTransientURLError(urlError)
+            Self.logger.error("Homepage fetch failed: \(urlError.localizedDescription, privacy: .public)")
+            return CheckRunResult(
+                updatedState: previousState,
+                outcome: .failed("Unable to reach sih.gov.in: \(urlError.localizedDescription)", isTransient: isTransient),
+                warningMessages: []
+            )
         } catch {
             Self.logger.error("Homepage fetch failed: \(error.localizedDescription, privacy: .public)")
             return CheckRunResult(
                 updatedState: previousState,
-                outcome: .failed("Unable to reach sih.gov.in: \(error.localizedDescription)"),
+                outcome: .failed("Unable to reach sih.gov.in: \(error.localizedDescription)", isTransient: true),
                 warningMessages: []
             )
         }
 
         guard (200...299).contains(homepagePayload.statusCode) else {
-            let msg = "sih.gov.in returned HTTP \(homepagePayload.statusCode)"
+            let code = homepagePayload.statusCode
+            let isTransient = code == 429 || (500...599).contains(code)
+            let msg = isTransient
+                ? "SIH portal overloaded (HTTP \(code))"
+                : "sih.gov.in returned HTTP \(code)"
             Self.logger.error("\(msg, privacy: .public)")
             return CheckRunResult(
                 updatedState: previousState,
-                outcome: .failed(msg),
+                outcome: .failed(msg, isTransient: isTransient),
                 warningMessages: []
             )
         }
@@ -152,6 +189,29 @@ public struct SIHCheckService: Sendable {
                priorityKeywords: preferences.priorityKeywords
            ) {
             homepageChangedAt = now
+            var matchedTerms = await scanHTMLForTerms(html: homepageHTML, terms: watchlistTerms)
+            var details = diff.details
+
+            // If new PDFs were added to the homepage, scan them for Team/PS matches too.
+            if !watchlistTerms.isEmpty {
+                let prevLinks = Set(previousHomepageSnapshot.relevantLinks.map(\.href))
+                let newPDFURLs = ResultContentScanner.extractPDFURLs(from: homepageHTML, baseURL: homepageURL)
+                    .filter { url in
+                        let path = url.path
+                        return !prevLinks.contains(url.absoluteString) && !prevLinks.contains(path)
+                    }
+                for pdfURL in newPDFURLs.prefix(2) {
+                    let pdfMatches = await scanURL(pdfURL, terms: watchlistTerms)
+                    for term in pdfMatches where !matchedTerms.contains(term) {
+                        matchedTerms.append(term)
+                    }
+                }
+            }
+
+            if !matchedTerms.isEmpty {
+                details.insert("Watchlist match found: \(matchedTerms.joined(separator: ", "))", at: 0)
+            }
+
             newEvents.append(
                 ChangeEvent(
                     detectedAt: now,
@@ -159,8 +219,9 @@ public struct SIHCheckService: Sendable {
                     targetName: SIHCatalog.homepageTarget.name,
                     urlString: SIHCatalog.homepageTarget.urlString,
                     summary: diff.summary,
-                    details: diff.details,
-                    matchesPriorityKeyword: diff.matchesPriorityKeyword,
+                    details: details,
+                    matchesPriorityKeyword: diff.matchesPriorityKeyword || !matchedTerms.isEmpty,
+                    matchedTerms: matchedTerms,
                     serverTimestamp: homepageLastModified
                 )
             )
@@ -220,6 +281,7 @@ public struct SIHCheckService: Sendable {
             targets: secondaryTargets,
             previousSnapshots: previousState.targetSnapshots,
             priorityKeywords: preferences.priorityKeywords,
+            watchlistTerms: watchlistTerms,
             isInitialBaseline: isInitialBaseline,
             now: now
         )
@@ -252,6 +314,9 @@ public struct SIHCheckService: Sendable {
 
         if !newEvents.isEmpty {
             let sortedNewEvents = newEvents.sorted { lhs, rhs in
+                if lhs.matchedTerms.isEmpty != rhs.matchedTerms.isEmpty {
+                    return !lhs.matchedTerms.isEmpty
+                }
                 if lhs.matchesPriorityKeyword != rhs.matchesPriorityKeyword {
                     return lhs.matchesPriorityKeyword
                 }
@@ -274,6 +339,46 @@ public struct SIHCheckService: Sendable {
         )
     }
 
+    /// Scans an arbitrary HTML page or PDF URL for the configured watchlist terms.
+    public func scanURL(_ url: URL, terms: [String]) async -> [String] {
+        guard !terms.isEmpty else { return [] }
+        do {
+            let response = try await client.fetch(url: url, method: "GET")
+            guard (200...299).contains(response.statusCode) else { return [] }
+            let contentType = (response.header("Content-Type") ?? "").lowercased()
+            if contentType.contains("pdf") || url.pathExtension.lowercased() == "pdf" {
+                guard response.body.count <= Self.maxPDFScanBytes else { return [] }
+                return await scanPDFForTerms(data: response.body, terms: terms)
+            } else {
+                let html = String(decoding: response.body, as: UTF8.self)
+                var matches = await scanHTMLForTerms(html: html, terms: terms)
+                let pdfLinks = ResultContentScanner.extractPDFURLs(from: html, baseURL: url)
+                for pdfURL in pdfLinks.prefix(2) {
+                    let pdfMatches = await fetchAndScanPDF(url: pdfURL, terms: terms)
+                    for term in pdfMatches where !matches.contains(term) {
+                        matches.append(term)
+                    }
+                }
+                return matches
+            }
+        } catch {
+            return []
+        }
+    }
+
+    private func fetchAndScanPDF(url: URL, terms: [String]) async -> [String] {
+        do {
+            let response = try await client.fetch(url: url, method: "GET")
+            guard (200...299).contains(response.statusCode),
+                  response.body.count <= Self.maxPDFScanBytes else {
+                return []
+            }
+            return await scanPDFForTerms(data: response.body, terms: terms)
+        } catch {
+            return []
+        }
+    }
+
     @concurrent
     private func analyzeHomepage(html: String) async -> HomepageSnapshot {
         HTMLAnalyzer.parseHomepage(html: html)
@@ -283,6 +388,16 @@ public struct SIHCheckService: Sendable {
     private func hashNormalizedHTML(_ html: String) async -> String {
         let normalized = HTMLAnalyzer.normalizeForHashing(html: html)
         return HTMLAnalyzer.sha256Hex(of: normalized)
+    }
+
+    @concurrent
+    private func scanHTMLForTerms(html: String, terms: [String]) async -> [String] {
+        ResultContentScanner.scanHTML(html, terms: terms)
+    }
+
+    @concurrent
+    private func scanPDFForTerms(data: Data, terms: [String]) async -> [String] {
+        ResultContentScanner.scanPDF(data: data, terms: terms)
     }
 
     private func findLatestAssetTimestamp(
@@ -348,6 +463,7 @@ public struct SIHCheckService: Sendable {
         targets: [WatchTarget],
         previousSnapshots: [String: TargetSnapshot],
         priorityKeywords: [String],
+        watchlistTerms: [String],
         isInitialBaseline: Bool,
         now: Date
     ) async -> [SecondaryTargetResult] {
@@ -363,6 +479,7 @@ public struct SIHCheckService: Sendable {
                         target: target,
                         previous: previous,
                         priorityKeywords: priorityKeywords,
+                        watchlistTerms: watchlistTerms,
                         isInitialBaseline: isInitialBaseline,
                         now: now
                     )
@@ -380,6 +497,7 @@ public struct SIHCheckService: Sendable {
                             target: target,
                             previous: previous,
                             priorityKeywords: priorityKeywords,
+                            watchlistTerms: watchlistTerms,
                             isInitialBaseline: isInitialBaseline,
                             now: now
                         )
@@ -394,6 +512,7 @@ public struct SIHCheckService: Sendable {
         target: WatchTarget,
         previous: TargetSnapshot?,
         priorityKeywords: [String],
+        watchlistTerms: [String],
         isInitialBaseline: Bool,
         now: Date
     ) async -> SecondaryTargetResult {
@@ -417,14 +536,14 @@ public struct SIHCheckService: Sendable {
             let lastModified = response.header("Last-Modified").flatMap(HTMLAnalyzer.parseHTTPDate)
             let etag = response.header("ETag")
 
+            let bodyText = target.useHeadOnly ? nil : String(decoding: response.body, as: UTF8.self)
             let contentHash: String?
             let byteCount: Int?
             if target.useHeadOnly {
                 contentHash = nil
                 byteCount = response.header("Content-Length").flatMap(Int.init)
             } else {
-                let bodyText = String(decoding: response.body, as: UTF8.self)
-                contentHash = await hashNormalizedHTML(bodyText)
+                contentHash = await hashNormalizedHTML(bodyText ?? "")
                 byteCount = response.body.count
             }
 
@@ -432,7 +551,7 @@ public struct SIHCheckService: Sendable {
             var changeEvent: ChangeEvent?
 
             if !isInitialBaseline, let previous, previous.errorDescription == nil {
-                if let diffSummary = detectSecondaryChange(
+                if var diffSummary = detectSecondaryChange(
                     target: target,
                     previous: previous,
                     newStatus: response.statusCode,
@@ -442,6 +561,20 @@ public struct SIHCheckService: Sendable {
                     priorityKeywords: priorityKeywords
                 ) {
                     changedAt = now
+                    var matchedTerms: [String] = []
+                    if !watchlistTerms.isEmpty {
+                        if target.kind == .candidateResultRoute {
+                            matchedTerms = await scanURL(url, terms: watchlistTerms)
+                        } else if let bodyText {
+                            matchedTerms = await scanHTMLForTerms(html: bodyText, terms: watchlistTerms)
+                        }
+                        if !matchedTerms.isEmpty {
+                            diffSummary.details.insert(
+                                "Watchlist match found: \(matchedTerms.joined(separator: ", "))",
+                                at: 0
+                            )
+                        }
+                    }
                     changeEvent = ChangeEvent(
                         detectedAt: now,
                         targetID: target.id,
@@ -449,7 +582,8 @@ public struct SIHCheckService: Sendable {
                         urlString: target.urlString,
                         summary: diffSummary.summary,
                         details: diffSummary.details,
-                        matchesPriorityKeyword: diffSummary.matchesKeyword,
+                        matchesPriorityKeyword: diffSummary.matchesKeyword || !matchedTerms.isEmpty,
+                        matchedTerms: matchedTerms,
                         serverTimestamp: lastModified
                     )
                 }

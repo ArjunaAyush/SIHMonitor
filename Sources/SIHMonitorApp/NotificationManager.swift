@@ -62,14 +62,23 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
         let content = UNMutableNotificationContent()
         let isPriority = events.contains(where: \.matchesPriorityKeyword)
+        let matchedTerms = Array(Set(events.flatMap(\.matchedTerms))).sorted()
 
         if events.count == 1, let first = events.first {
-            content.title = isPriority ? "SIH Result / Priority Update" : "SIH Website Updated"
+            if !matchedTerms.isEmpty {
+                content.title = "SIH Team / PS Match Found!"
+            } else {
+                content.title = isPriority ? "SIH Result / Priority Update" : "SIH Website Updated"
+            }
             content.subtitle = first.targetName
             content.body = ([first.summary] + first.details.prefix(2)).joined(separator: "\n")
             content.userInfo = ["url": first.urlString]
         } else {
-            content.title = isPriority ? "SIH Priority Updates Detected (\(events.count))" : "SIH Website Updated (\(events.count) changes)"
+            if !matchedTerms.isEmpty {
+                content.title = "SIH Team / PS Match Found! (\(events.count) updates)"
+            } else {
+                content.title = isPriority ? "SIH Priority Updates Detected (\(events.count))" : "SIH Website Updated (\(events.count) changes)"
+            }
             content.body = events.prefix(3).map { "• \($0.summary)" }.joined(separator: "\n")
             content.userInfo = ["url": events.first?.urlString ?? "https://www.sih.gov.in/"]
         }
