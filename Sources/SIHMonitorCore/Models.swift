@@ -110,23 +110,44 @@ public struct TeamWatchlistProfile: Codable, Sendable, Equatable {
     public var teamName: String
     public var collegeName: String
     public var problemStatementID: String
+    public var secondProblemStatementID: String
 
     public init(
         teamID: String = "",
         teamName: String = "",
         collegeName: String = "",
-        problemStatementID: String = ""
+        problemStatementID: String = "",
+        secondProblemStatementID: String = ""
     ) {
         self.teamID = teamID
         self.teamName = teamName
         self.collegeName = collegeName
         self.problemStatementID = problemStatementID
+        self.secondProblemStatementID = secondProblemStatementID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case teamID, teamName, collegeName, problemStatementID, secondProblemStatementID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        teamID = try container.decodeIfPresent(String.self, forKey: .teamID) ?? ""
+        teamName = try container.decodeIfPresent(String.self, forKey: .teamName) ?? ""
+        collegeName = try container.decodeIfPresent(String.self, forKey: .collegeName) ?? ""
+        problemStatementID = try container.decodeIfPresent(String.self, forKey: .problemStatementID) ?? ""
+        secondProblemStatementID = try container.decodeIfPresent(String.self, forKey: .secondProblemStatementID) ?? ""
     }
 
     public var activeSearchTerms: [String] {
-        [teamID, teamName, collegeName, problemStatementID]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        var result: [String] = []
+        var seen = Set<String>()
+        for raw in [teamID, teamName, collegeName, problemStatementID, secondProblemStatementID] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { continue }
+            result.append(trimmed)
+        }
+        return result
     }
 }
 

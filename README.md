@@ -66,7 +66,7 @@ flowchart TD
   - **Server Assets Modified**: Probes static SIH files via `HEAD` requests to show the newest server-side `Last-Modified` date immediately on first launch.
 - **Live Ticker & Banner Reader**: View the active `<marquee>` announcements and 2026 carousel banners right inside the popover.
 - **2026 Result Route Probing**: Continuously probes `/sih2026-screening-result`, `/screeningresult`, `/sih2026`, `/sih2026-prescreening-result`, and `/sih2026/sih2026-grand-finale-result` and alerts immediately if any goes live (`404` → `200`/`302`).
-- **Team / PS ID Scanner (HTML & PDF)**: Save your Team ID, Team Name, College Name, or Problem Statement ID in Settings — SIH Monitor automatically scans new result pages and linked PDFs (via `PDFKit`) and flags **`TEAM MATCH`** when your team appears.
+- **Team / PS ID Scanner (HTML & PDF)**: Save your Team ID, Team Name, College Name, and up to 2 Problem Statement IDs in Settings — SIH Monitor automatically scans new result pages and linked PDFs (via `PDFKit`) and flags **`TEAM MATCH`** when your team appears.
 - **Result-Day Traffic Resilience**: Automatically retries with exponential backoff (`60s` → `120s` → `240s`) if `sih.gov.in` is overloaded (`502`/`503`/`504` or timeouts) instead of waiting for the next full interval.
 - **Copy Update for Teammates**: One-click **Copy Update** button on every change card formats a ready-to-paste WhatsApp/Discord alert for your team.
 - **Wake-from-Sleep Catchup**: Automatically runs a fresh check when your MacBook wakes from sleep.

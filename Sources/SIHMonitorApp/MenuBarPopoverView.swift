@@ -16,6 +16,7 @@ struct MenuBarPopoverView: View {
     @State private var teamNameDraft = ""
     @State private var collegeNameDraft = ""
     @State private var psIDDraft = ""
+    @State private var secondPSIDDraft = ""
     @State private var watchlistSaved = false
 
     var body: some View {
@@ -59,6 +60,7 @@ struct MenuBarPopoverView: View {
             teamNameDraft = profile.teamName
             collegeNameDraft = profile.collegeName
             psIDDraft = profile.problemStatementID
+            secondPSIDDraft = profile.secondProblemStatementID
         }
     }
 
@@ -565,7 +567,10 @@ struct MenuBarPopoverView: View {
                     TextField("College / Institute Name", text: $collegeNameDraft)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
-                    TextField("Problem Statement ID (e.g. SIH26104)", text: $psIDDraft)
+                    TextField("Problem Statement ID 1 (e.g. SIH26104)", text: $psIDDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption)
+                    TextField("Problem Statement ID 2 (optional, e.g. SIH26215)", text: $secondPSIDDraft)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
                     HStack {
@@ -575,7 +580,8 @@ struct MenuBarPopoverView: View {
                                     teamID: teamIDDraft,
                                     teamName: teamNameDraft,
                                     collegeName: collegeNameDraft,
-                                    problemStatementID: psIDDraft
+                                    problemStatementID: psIDDraft,
+                                    secondProblemStatementID: secondPSIDDraft
                                 )
                             }
                             watchlistSaved = true

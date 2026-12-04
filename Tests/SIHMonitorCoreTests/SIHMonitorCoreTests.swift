@@ -252,17 +252,26 @@ struct SIHCheckServiceTests {
 struct ResultContentScannerTests {
     @Test("Scans HTML and PDF for team and problem statement matches")
     func scansHTMLAndPDFForTeamAndPSMatches() throws {
+        let profile = TeamWatchlistProfile(
+            teamID: "99887",
+            teamName: "Team Quantum",
+            collegeName: "NIT Trichy",
+            problemStatementID: "SIH26104",
+            secondProblemStatementID: "SIH26215"
+        )
+        #expect(profile.activeSearchTerms == ["99887", "Team Quantum", "NIT Trichy", "SIH26104", "SIH26215"])
+
         let html = """
         <html><body>
-            <table><tr><td>SIH26104</td><td>Team Quantum</td><td>NIT Trichy</td></tr></table>
+            <table><tr><td>SIH26215</td><td>Team Quantum</td><td>NIT Trichy</td></tr></table>
             <a href="/letters/2026/batch1.pdf">Batch 1 PDF</a>
         </body></html>
         """
         let htmlMatches = ResultContentScanner.scanHTML(
             html,
-            terms: ["TEAM QUANTUM", "SIH26104", "NonExistentCollege"]
+            terms: profile.activeSearchTerms
         )
-        #expect(htmlMatches == ["TEAM QUANTUM", "SIH26104"])
+        #expect(htmlMatches == ["Team Quantum", "NIT Trichy", "SIH26215"])
 
         let pdfURLs = ResultContentScanner.extractPDFURLs(
             from: html,
