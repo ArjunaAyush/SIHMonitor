@@ -38,7 +38,7 @@ struct MenuBarPopoverView: View {
                     settingsContent
                 }
             }
-            .frame(maxHeight: 340)
+            .frame(height: 350)
 
             Divider()
             footerSection
